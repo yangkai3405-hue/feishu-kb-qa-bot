@@ -1,0 +1,27 @@
+services:
+  bot:
+    build:
+      context: .
+      target: production
+    container_name: kb-qa-bot
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - kb-data:/app/data        # 知识索引与运行态数据持久化（读写）
+      - kb-tmp:/tmp              # 临时目录（只读根文件系统下需要）
+    read_only: true              # 根文件系统只读
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    user: "10001:10001"
+    healthcheck:
+      test: ["CMD", "python", "healthcheck.py"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+
+volumes:
+  kb-data:
+  kb-tmp:

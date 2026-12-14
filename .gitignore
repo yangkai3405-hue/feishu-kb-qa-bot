@@ -1,0 +1,27 @@
+# 凭据与本地配置（永不提交）
+.env
+.env.*
+!.env.example
+*.local.*
+private/
+*.pem
+*.key
+
+# Python / 测试产物
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.pytest_tmp/
+.venv/
+venv/
+.coverage
+htmlcov/
+
+# 运行态数据（知识源 data/kb_source/ 单独入库）
+data/*
+!data/kb_source/
+!data/kb_source/**
+cache/
+*.log
+*.zip
+.DS_Store
