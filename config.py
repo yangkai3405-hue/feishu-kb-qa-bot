@@ -22,7 +22,7 @@ class Config:
     kb_doc_tokens: list[str] = field(default_factory=lambda: _split(os.getenv("KB_DOC_TOKENS", "")))
     kb_wiki_space_id: str = os.getenv("KB_WIKI_SPACE_ID", "")
     # 本地知识库目录（chunks/*.md 一个文件一个切片 + qa_pairs.jsonl FAQ）
-    kb_local_dir: Path = Path(os.getenv("KB_LOCAL_DIR", "data/kb_source")) if os.getenv("KB_LOCAL_DIR", "data/kb_source") else None
+    kb_local_dir: Path | None = Path(os.getenv("KB_LOCAL_DIR", "")) if os.getenv("KB_LOCAL_DIR", "") else None
 
     # llm
     llm_api_key: str = os.getenv("LLM_API_KEY", "")
@@ -33,14 +33,8 @@ class Config:
     embedding_model: str = os.getenv("EMBEDDING_MODEL", "")
     embedding_base_url: str = os.getenv("EMBEDDING_BASE_URL", "")
 
-    # bitable
-    bitable_app_token: str = os.getenv("BITABLE_APP_TOKEN", "")
-    bitable_table_id: str = os.getenv("BITABLE_TABLE_ID", "")
-    position_table_id: str = os.getenv("BITABLE_POSITION_TABLE_ID", "")
-
     # permissions
     admin_open_ids: set[str] = field(default_factory=lambda: set(_split(os.getenv("ADMIN_OPEN_IDS", ""))))
-    hr_open_ids: set[str] = field(default_factory=lambda: set(_split(os.getenv("HR_OPEN_IDS", ""))))
 
     # alert
     alert_webhook: str = os.getenv("ALERT_WEBHOOK_URL", "")
@@ -48,8 +42,8 @@ class Config:
     # 未解答问题自动汇总到飞书云盘文件夹（folder token；空 = 关闭）
     digest_folder_token: str = os.getenv("DIGEST_FOLDER_TOKEN", "")
     digest_hour: int = int(os.getenv("DIGEST_HOUR", "9"))  # 每天几点生成清单
-    # wiki 内推 Q&A 迭代文档（doc token；每日新问题自动追加到该文档，空 = 关闭）
-    kb_qa_doc_id: str = os.getenv("KB_QA_DOC_ID", "")
+    # 未解答问题追加文档（doc token；空 = 关闭）
+    qa_doc_id: str = os.getenv("QA_DOC_ID", "")
 
     # retrieval
     top_k: int = int(os.getenv("RETRIEVE_TOP_K", "5"))
@@ -70,8 +64,6 @@ class Config:
             missing.append("LLM_API_KEY")
         if not self.kb_doc_tokens and not self.kb_wiki_space_id and not self.kb_local_dir:
             missing.append("KB_DOC_TOKENS / KB_WIKI_SPACE_ID / KB_LOCAL_DIR 至少配一个")
-        if not (self.bitable_app_token and self.bitable_table_id):
-            missing.append("BITABLE_APP_TOKEN / BITABLE_TABLE_ID")
         # 准备包基线加固：知识源互斥、切片存在、embedding 显式配置
         if self.kb_local_dir and (self.kb_doc_tokens or self.kb_wiki_space_id):
             missing.append("本地与云端知识源不可同时启用；使用云端时请清空 KB_LOCAL_DIR")

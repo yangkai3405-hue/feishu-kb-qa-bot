@@ -157,7 +157,7 @@ class FeishuClient:
         )
         return data.get("data", {}).get("user", {}) or {}
 
-    # ---------- bitable ----------
+    # ---------- 通用多维表格接口（可选业务扩展） ----------
     def bitable_list_fields(self, app_token: str, table_id: str) -> list[dict]:
         """列出表格全部字段（name/type），用于 doctor 体检。"""
         data = self._request(

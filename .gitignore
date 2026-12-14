@@ -17,10 +17,8 @@ venv/
 .coverage
 htmlcov/
 
-# 运行态数据（知识源 data/kb_source/ 单独入库）
+# 运行态数据与本地知识源
 data/*
-!data/kb_source/
-!data/kb_source/**
 cache/
 *.log
 *.zip

@@ -1,7 +1,7 @@
 """入口：
   python main.py          # 启动机器人（WebSocket 长连接）
   python main.py sync     # 手动同步知识库后退出
-  python main.py doctor   # 联调自检：逐项检查配置/凭据/文档/表格/LLM 连通性
+  python main.py doctor   # 联调自检：逐项检查配置/凭据/文档/LLM 连通性
 """
 import logging
 import sys

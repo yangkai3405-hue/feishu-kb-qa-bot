@@ -62,7 +62,7 @@ def load_local_chunks(kb_dir: Path) -> list[dict]:
                 "source_page": meta.get("source_page", ""),
                 "text": body,
                 "index_text": index_text,
-                # front-matter 可配 url（如内推渠道入口等表单链接），引用行会渲染为可点击链接
+                # front-matter 可配 url（如业务表单入口等链接），引用行会渲染为可点击链接
                 "url": meta.get("url") or None,
                 "revision_id": None,
                 "embedding": None,

@@ -24,7 +24,7 @@ class CustomDomain:
 
         if cmd in ("/帮助", "/help"):
             return ("/待办 内容 —— 新增\n/列表 —— 查看\n/清空 —— 清空"
-                    "（仅演示，真实业务请接多维表格并做权限校验）", None)
+                    "（仅演示，真实业务请接你自己的存储系统并做权限校验）", None)
 
         if cmd == "/待办":
             if not args:

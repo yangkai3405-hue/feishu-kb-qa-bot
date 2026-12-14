@@ -115,8 +115,8 @@ def render_digest_lines(items: list[dict], now: datetime.datetime | None = None)
     lines += [
         "",
         "处理建议：高频问题优先补充——",
-        "· 标准问答 → 追加到 data/kb_source/qa_pairs.jsonl（一行一条 JSON：question / answer）",
-        "· 需要上下文的复杂问题 → 在 data/kb_source/chunks/ 新建 md 切片",
+        "· 标准问答 → 追加到你自己的 qa_pairs.jsonl（一行一条 JSON：question / answer）",
+        "· 需要上下文的复杂问题 → 在你自己的 chunks/ 新建 md 切片",
         "· 补充后执行 /同步知识库 或等待每日自动同步生效。",
     ]
     return lines

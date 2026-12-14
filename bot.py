@@ -1,4 +1,4 @@
-"""消息编排层：意图路由（指令 vs 知识问答 vs 岗位查询）、多轮追问、超时兜底、定时同步。"""
+"""消息编排层：指令路由、知识问答、多轮追问、反馈汇总与定时同步。"""
 import datetime
 import logging
 import re
@@ -15,22 +15,14 @@ from llm.answer import Answerer, Embedder, REFUSE_TEMPLATE, ERROR_TEMPLATE, form
 from feishu.cards import qa_card
 from kb.feedback import record_feedback, record_unanswered
 from kb.digest import build_digest, render_digest_lines, save_state
-from referral.service import ReferralService
 
 log = logging.getLogger(__name__)
 
-SMALL_TALK_TEMPLATE = "我是内推答疑机器人 🤖 可以直接提问（如「内推奖励怎么发」），或发送 /帮助 查看指令。"
-COMMAND_RE = re.compile(r"^/(帮助|help|新增内推|进度|更新进度|在招岗位|统计|同步知识库|问题清单)(\s|$)", re.IGNORECASE)
-POSITION_Q_RE = re.compile(
-    r"(有哪些|什么|在招|招聘中?)(岗位|职位)"
-    r"|(岗位|职位).{0,4}(有|招)"
-    r"|(有|找|看|想来|想问|哪些).{0,8}(岗位|职位)"
-)
-# 含这些词的问题是问岗位相关的制度/条件，应走 RAG 而不是查岗位列表
-POSITION_EXCLUDE_RE = re.compile(r"要求|条件|资格|内推|流程")
+SMALL_TALK_TEMPLATE = "我是知识库问答机器人 🤖 可以直接提问，或发送 /帮助 查看指令。"
+COMMAND_RE = re.compile(r"^/(帮助|help|同步知识库|问题清单)(\s|$)", re.IGNORECASE)
 FOLLOWUP_RE = re.compile(r"^(那|它|这个|该|还有|继续|再|上面)")
 # 省略式追问：极短且以「呢」结尾（如「大专呢」「硕士呢」）。
-# 不能用「len<=6」一刀切——「怎么内推」只有 4 字，却是完整独立问题，
+# 不能用「len<=6」一刀切——「怎么操作」只有 4 字，却是完整独立问题，
 # 会被误判为追问并把上一问拼进来，导致一次作答牵连两个问题（2026-12-08 实测）。
 # 长度上限防止把「那这个制度具体是怎样的呢」这类完整问题误当追问。
 ELLIPSIS_TAIL_RE = re.compile(r"呢$")
@@ -55,27 +47,6 @@ def is_followup_question(question: str) -> bool:
     return bool(FOLLOWUP_RE.match(q)) or bool(ELLIPSIS_TAIL_RE.search(q))
 
 
-class UserNameResolver:
-    """open_id -> 姓名，带缓存；失败回退到 open_id 尾号。"""
-
-    def __init__(self, client: FeishuClient):
-        self.client = client
-        self._cache: dict[str, str] = {}
-
-    def name(self, open_id: str) -> str:
-        if not open_id:
-            return "未知用户"
-        if open_id in self._cache:
-            return self._cache[open_id]
-        try:
-            name = self.client.get_user(open_id).get("name") or f"用户{open_id[-6:]}"
-        except Exception as e:
-            log.warning("获取用户姓名失败 %s: %s", open_id, e)
-            name = f"用户{open_id[-6:]}"
-        self._cache[open_id] = name
-        return name
-
-
 class Bot:
     def __init__(self, cfg: Config):
         self.cfg = cfg
@@ -84,8 +55,6 @@ class Bot:
         self.embedder = Embedder(cfg.embedding_api_key, cfg.embedding_base_url, cfg.embedding_model)
         self.answerer = Answerer(cfg.llm_api_key, cfg.llm_base_url, cfg.llm_model)
         self.syncer = KBSyncer(self.feishu, self.store, self.embedder if self.embedder.enabled else None)
-        self.users = UserNameResolver(self.feishu)
-        self.referral = ReferralService(self.feishu, self.cfg)
         # FAQ 直答通道（本地 qa_pairs.jsonl；未配置或目录缺失时为 None）
         self.faq = None
         if cfg.kb_local_dir and cfg.kb_local_dir.is_dir():
@@ -125,18 +94,9 @@ class Bot:
                 return self._admin_sync(msg), None
             if text.startswith("/问题清单"):
                 return self._admin_digest(msg), None
-            return self.referral.handle(text, msg.sender_open_id,
-                                        self.users.name(msg.sender_open_id), msg.chat_type)
+            return ("可用指令：/帮助、/同步知识库、/问题清单；其余消息会进入知识问答。", None)
 
-        # 2. 自然语言问岗位 -> 直接查岗位表（比 RAG 更准）
-        if (self.cfg.position_table_id and POSITION_Q_RE.search(text)
-                and not POSITION_EXCLUDE_RE.search(text)):
-            try:
-                return self.referral.handle("/在招岗位", msg.sender_open_id, "bot")
-            except Exception:
-                pass  # 查表失败则继续走 RAG
-
-        # 3. 知识问答（RAG）
+        # 2. 知识问答（RAG）
         return self.qa(text, msg.sender_open_id)
 
     # ---------- RAG ----------
@@ -159,7 +119,7 @@ class Bot:
                         qa_card(hit["answer"], ctx, question))
 
         # 2) 知识检索：先看有没有依据，再决定后续动作
-        #    （短名词如「内推规则」是正经问题，必须先检索，不能当寒暄拦截）
+        #    （短名词如「报销规则」是正经问题，必须先检索，不能当寒暄拦截）
         query_emb = None
         if self.embedder.enabled:
             try:
@@ -270,14 +230,14 @@ class Bot:
             return False, "没有新增的未解答问题，本次不生成清单。"
         lines = render_digest_lines(items)
         now = datetime.datetime.now()
-        title = f"内推机器人·未解答问题清单 {now:%Y-%m-%d}"
+        title = f"知识库问答·未解答问题清单 {now:%Y-%m-%d}"
         doc_id = self.feishu.docx_create(self.cfg.digest_folder_token, title)
         if not doc_id:
             return False, "云文档创建失败（未返回 document_id）。"
         self.feishu.docx_append_paragraphs(doc_id, lines)
         save_state(self.cfg.data_dir, new_state)  # 写成功才推进水位线
-        # 同步追加到 wiki「内推 Q&A 迭代记录」文档（问题迭代与收集；失败只告警不阻塞）
-        if getattr(self.cfg, "kb_qa_doc_id", ""):
+        # 同步追加到指定文档（问题迭代与收集；失败只告警不阻塞）
+        if getattr(self.cfg, "qa_doc_id", ""):
             try:
                 qa_lines = []
                 for it in items:
@@ -287,7 +247,7 @@ class Bot:
                     qa_lines.append(f"【待补答】{it['question']}（{src}，{it['count']} 次"
                                     + (f"，最近 {ts}" if ts else "") + "）")
                 self.feishu.docx_append_paragraphs(
-                    self.cfg.kb_qa_doc_id,
+                    self.cfg.qa_doc_id,
                     [f"== {now:%Y-%m-%d %H:%M} 自动收集 =="] + qa_lines)
                 log.info("新问题已追加到 wiki Q&A 文档（%d 个）", len(items))
             except Exception as e:

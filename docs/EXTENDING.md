@@ -1,74 +1,84 @@
-# 扩展：换成你自己的知识库与业务
+# 扩展指南
 
-## 一、换成你自己的知识库
+## 一、接入你自己的知识库
 
-三种来源，任选其一（互斥）：
+三种来源，任选其一（互斥）。
 
-### 方式 A：本地目录（推荐起步）
+### 方式 A：本地目录
 
-1. 清空 `data/kb_source/chunks/`，放入你的 `.md` 切片，一个文件一个切片：
+目录结构：
 
-   ```markdown
-   ---
-   id: KB-001
-   title: 报销制度
-   chapter: 财务
-   article: 第三条
-   keywords: [报销, 差旅, 发票]
-   ---
-   正文内容……
-   ```
+```
+your-kb/
+├── chunks/
+│   ├── KB-001.md
+│   └── KB-002.md
+└── qa_pairs.jsonl   # 可选
+```
 
-2. 重写 `qa_pairs.jsonl`（可留空）：每行 `{"id","question","answer","refs"}`。
-3. 保持 `KB_LOCAL_DIR=data/kb_source`，确保 `KB_DOC_TOKENS`、`KB_WIKI_SPACE_ID` 为空。
-4. 运行 `python main.py doctor` → `python main.py sync`。
+每个 `chunks/*.md` 一个切片，可带 front-matter：
+
+```markdown
+---
+id: KB-001
+title: 报销制度
+chapter: 财务
+article: 第三条
+keywords: [报销, 差旅, 发票]
+---
+正文内容……
+```
+
+`qa_pairs.jsonl` 每行：
+
+```json
+{"id":"Q1","question":"...","answer":"...","refs":["KB-001"]}
+```
+
+配置：
+
+```bash
+KB_LOCAL_DIR=/path/to/your-kb
+KB_DOC_TOKENS=
+KB_WIKI_SPACE_ID=
+```
+
+然后执行：
+
+```bash
+python main.py doctor
+python main.py sync
+```
 
 ### 方式 B：飞书云文档
 
-- 把来源文档的 token 或链接填进 `KB_DOC_TOKENS`（逗号分隔），清空 `KB_LOCAL_DIR`。
-- 应用需对这些文档有**阅读权限**（手动加为协作者）。
-- 同步按 `revision_id` 增量：未变更文档复用旧向量；同步失败保留旧分块。
+- 把文档 token 或链接填进 `KB_DOC_TOKENS`（逗号分隔）。
+- 应用需对文档有阅读权限。
+- 同步按 `revision_id` 增量，未变更文档复用旧向量。
 
-### 方式 C：整个知识空间
+### 方式 C：知识空间
 
-- 填 `KB_WIKI_SPACE_ID`，清空 `KB_LOCAL_DIR`，应用需对该空间有阅读权限。
+- 填 `KB_WIKI_SPACE_ID`。
+- 应用需对该空间有阅读权限。
 
-## 二、替换示例业务层
+## 二、新增自定义业务域
 
-随仓库的 `referral/` 是"如何把领域指令接到引擎上"的完整示例。四条替换路径：
+如果你想在知识问答之外增加自己的指令，可以参考 `examples/custom_domain.py`：
 
-### 路径 1：只要知识问答，不要任何业务指令
+1. 实现 `handle(text, sender_open_id, sender_name, chat_type) -> (text, card|None)`。
+2. 在 `bot.py` 的 `route()` 里注册你的指令前缀。
+3. 在 `tests/` 增加 Fake 客户端的离线用例。
 
-1. 删除 `referral/` 目录。
-2. 在 `bot.py` 中删除 `ReferralService` 的实例化、`route()` 里的指令分支与岗位查询分支，以及 `doctor.py` 中对 `referral.schema` 的引用。
-3. 核心 RAG 路径不依赖 `referral/`，问答照常工作。
+## 三、替换检索后端
 
-### 路径 2：改成你自己的业务指令
+语料规模大或需要更强语义检索时，替换 `kb/store.py` 的 `KBStore.search()`：
 
-参照 `referral/service.py` 的 `handle(text, sender, name, chat_type) -> (text, card)` 接口：
+- 保持入参：`(query, top_k, min_score, query_embedding)`
+- 保持返回：`list[dict]`，至少包含 `doc_id / title / text / score`
+- 其他模块无需改动
 
-- 在 `config.py` 增加你的配置字段；
-- 新建 `your_domain/` 实现 `handle()`；
-- 在 `bot.py` 的 `route()` 里注册你的指令前缀；
-- 在 `tests/` 增加 Fake 客户端的离线用例。
+可接入 FAISS、向量数据库或商用检索服务。
 
-### 路径 3：换检索后端
+## 四、替换 LLM / Embedding
 
-若语料规模大、需要更强的语义检索，替换 `kb/store.py` 的 `KBStore.search()`：保持入参 `(query, top_k, min_score, query_embedding)` 与返回 `list[dict]`（含 `doc_id/title/text/score`）不变，其余模块无需改动。可接入 FAISS / 向量数据库 / 商用检索服务。
-
-### 路径 4：换 LLM / Embedding
-
-两者都是 OpenAI 兼容接口，改 `.env` 的 `LLM_BASE_URL` / `LLM_MODEL` / `EMBEDDING_*` 即可。非兼容接口需在 `llm/answer.py` 改造 `Answerer.answer()` 与 `Embedder.embed()`，并保持返回签名。
-
-## 三、扩展示例
-
-`examples/` 提供：
-
-- `custom_domain.py`：一个最小自定义业务域骨架；
-- `custom_retriever.py`：替换检索后端的接口示例。
-
-它们只依赖核心模块，可直接复制到你的项目里改。
-
-## 四、配置校验速查
-
-`config.py` 的 `validate()` 会拦截：知识源未配置、本地与云端同时配置、本地切片目录为空、启用 Embedding 但未给 Key/URL、缺少飞书 / LLM 必填项。`doctor` 在此基础上再验证外部连通性。
+两者都是 OpenAI 兼容接口，改 `.env` 的 `LLM_BASE_URL / LLM_MODEL / EMBEDDING_*` 即可。非兼容接口需改造 `llm/answer.py` 的 `Answerer.answer()` 与 `Embedder.embed()`，保持返回签名不变。

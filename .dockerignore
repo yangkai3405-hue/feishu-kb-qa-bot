@@ -8,8 +8,6 @@ __pycache__
 .pytest_cache
 .pytest_tmp
 data/*
-!data/kb_source/
-!data/kb_source/**
 *.local.env
 *.local.yaml
 .venv
